@@ -140,7 +140,8 @@ def evidence_links(spec, items):
         if not refs or any(ref not in ledger for ref in refs):
             raise ValueError("missing or unknown evidence ID: " + item["id"])
     fields = ("id", "label", "from", "to", "from_port", "to_port", "via", "kind", "claim_type", "compartment",
-              "entity_type", "aliases", "condition", "measurement", "direction_basis", "port_basis", "parameters", "between", "start", "end", "sources")
+              "entity_type", "aliases", "condition", "conditions", "visual_source", "crop", "path", "measurement",
+              "direction_basis", "port_basis", "parameters", "between", "start", "end", "sources")
     return [{key: item[key] for key in fields if key in item} for item in items]
 
 
@@ -185,7 +186,7 @@ def draw_inset(ax, inset, origin, width, height):
     scale = min(w / columns, usable / rows)
     iw, ih = columns * scale, rows * scale
     left, top = x + (w - iw) / 2, y + (usable - ih) / 2
-    ax.imshow(image, extent=(left, left + iw, top + ih, top), aspect="auto", zorder=1).set_gid(inset["id"])
+    ax.imshow(image, extent=(left, left + iw, top + ih, top), aspect="auto", interpolation="none", zorder=1).set_gid(inset["id"])
     if caption:
         label = ax.text(x + w / 2, y + h - 12, caption, va="center", ha="center", fontsize=inset.get("fontsize", 8.5))
         label.set_gid(inset["id"] + "-label")

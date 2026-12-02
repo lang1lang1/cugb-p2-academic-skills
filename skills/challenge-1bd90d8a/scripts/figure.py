@@ -15,7 +15,7 @@ from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch
 from matplotlib.path import Path as MplPath
 from matplotlib.transforms import Bbox
 
-from chart import draw_chart
+from chart import draw_chart, wrap_words
 
 
 _installed_fonts = {item.name for item in fontManager.ttflist}
@@ -148,21 +148,6 @@ def evidence_links(spec, items):
     fields = ("id", "label", "from", "to", "from_port", "to_port", "via", "kind", "claim_type", "compartment",
               "entity_type", "direction_basis", "port_basis", "parameters", "between", "start", "end", "sources")
     return [{key: item[key] for key in fields if key in item} for item in items]
-
-
-def wrap_words(value, renderer, font, max_width):
-    if "$" in value or " " not in value:
-        return [value]
-    lines, line = [], ""
-    for word in value.split():
-        candidate = f"{line} {word}".lstrip()
-        width, _, _ = renderer.get_text_width_height_descent(candidate, font, ismath=False)
-        if line and width > max_width:
-            lines.append(line)
-            line = word
-        else:
-            line = candidate
-    return [*lines, line]
 
 
 def fit_label(label, renderer, max_width, max_height, minimum):

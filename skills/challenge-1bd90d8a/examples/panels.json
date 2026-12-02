@@ -6,13 +6,18 @@
     "station": "North"
   },
   "evidence": {
+    "site": {
+      "material": "measures.csv",
+      "locator": "A2:B4, North",
+      "figure_note": "North station observed at 0, 4 and 8 h."
+    },
     "table": {
       "material": "measures.csv",
       "locator": "Example data dictionary: columns C–D are fractions; E–G report a sensor reading with its calibration bounds."
     }
   },
   "sources": [
-    "table"
+    "table", "site"
   ],
   "style": {
     "show_legend": false,

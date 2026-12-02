@@ -9,6 +9,21 @@ from matplotlib.colors import to_hex
 PALETTE = ["#3775BA", "#19796D", "#B64342", "#7A56A4", "#66778B", "#C48027"]
 
 
+def wrap_words(value, renderer, font, max_width):
+    if "$" in value or " " not in value:
+        return [value]
+    lines, line = [], ""
+    for word in value.split():
+        candidate = f"{line} {word}".lstrip()
+        width, _, _ = renderer.get_text_width_height_descent(candidate, font, ismath=False)
+        if line and width > max_width:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+    return [*lines, line]
+
+
 def column_letter(index):
     text = ""
     while index:
@@ -196,8 +211,25 @@ def draw_chart(spec, data_file):
         ax.remove()
     if multi and spec.get("title"):
         fig.suptitle(spec["title"], fontsize=15, fontweight="bold")
-    footer = "\n".join(v for v in [spec.get("caption"), spec.get("source_credit")] if v)
+    notes = {}
+    for key, source in spec.get("evidence", {}).items():
+        if isinstance(source, dict) and source.get("figure_note"):
+            if not source.get("material") or not source.get("locator"):
+                raise ValueError(f"figure_note {key!r} requires the source material and locator")
+            notes[key] = source["figure_note"]
+    footer = "\n".join(v for v in [*notes.values(), spec.get("caption"), spec.get("source_credit")] if v)
     if footer:
-        fig.supxlabel(footer, x=.025, ha="left", fontsize=9, color="#425466")
-    return fig, {"source_csv": spec.get("source_name", data_file.name), "axes": metadata, "row_mapping": mapping}
+        label = fig.supxlabel(footer, x=.025, ha="left", fontsize=9, color="#425466", gid="chart-footer")
+        if notes:
+            renderer = fig.canvas.get_renderer()
+            width = fig.bbox.width * .95
+            lines = [line for paragraph in footer.split("\n")
+                     for line in wrap_words(paragraph, renderer, label.get_fontproperties(), width)]
+            label.set_text("\n".join(lines))
+            fig.canvas.draw()
+            bounds = label.get_window_extent(renderer)
+            if bounds.width > width or bounds.y1 >= min(ax.get_tightbbox(renderer).y0 for ax in fig.axes):
+                raise ValueError("chart footer exceeds the available space; shorten the notes or add a line break")
+    return fig, {"source_csv": spec.get("source_name", data_file.name), "axes": metadata, "row_mapping": mapping,
+                 "figure_note_sources": {"chart-footer": list(notes)} if notes else {}}
 

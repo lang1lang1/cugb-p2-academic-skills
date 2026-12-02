@@ -113,7 +113,8 @@ def main():
     args = parser.parse_args()
     result = layout(read(args.plan))
     for inset in result.get("insets", []):
-        inset["path"] = str((args.plan.parent / inset["path"]).resolve())
+        if "path" in inset:
+            inset["path"] = str((args.plan.parent / inset["path"]).resolve())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     save(args.out, result)
 

@@ -66,6 +66,34 @@ def load_relative(root, name):
     return path
 
 
+def observation_coverage(ledger, svg):
+    requirements = [(key, condition) for key, source in ledger.get("evidence", {}).items()
+                    for condition in source.get("show_conditions", [])]
+    if not requirements:
+        return []
+    elements = {e.get("id"): e for e in ET.parse(svg).iter() if e.get("id")} if svg else {}
+    covered = {pair: [] for pair in requirements}
+    for row in ledger.get("element_evidence", []):
+        element = elements.get(row["id"])
+        if element is None:
+            continue
+        for mark in element.iter():
+            tag = mark.tag.rsplit("}", 1)[-1]
+            if tag == "image":
+                href = mark.get("href") or mark.get("{http://www.w3.org/1999/xlink}href", "")
+                if href.startswith("data:image/") or (href and (svg.parent / href).is_file()):
+                    break
+            if row.get("data_rows") and tag in {"path", "use", "circle", "rect", "line", "polyline", "polygon"}:
+                break
+        else:
+            continue
+        for condition in row.get("conditions", []):
+            pair = (row.get("visual_source"), condition)
+            if pair in covered:
+                covered[pair].append(row["id"])
+    return [{"source": key, "condition": condition, "elements": ids} for (key, condition), ids in covered.items()]
+
+
 def finish(args):
     case = read(args.case)
     output = args.out.resolve()
@@ -74,9 +102,10 @@ def finish(args):
     source = payload.get("editable_source", args.source)
     evidence = args.evidence or next((name for name in ("evidence-map.json", "page-evidence.json")
                                      if (output / name).is_file()), None)
+    ledger = read(load_relative(output, evidence)) if evidence else payload.get("content_map")
     source_map = payload.get("content_map")
-    if source_map is None and evidence:
-        source_map = read(load_relative(output, evidence))
+    if source_map is None:
+        source_map = ledger
     exceptions = list(payload.get("exceptions") or [])
     issues = []
     measurements = {}
@@ -93,6 +122,17 @@ def finish(args):
     if not any(name in measurements for name in references(exports)):
         issues.append({"issue": "no export could be opened"})
     audit = {"opened_artifacts": measurements}
+    observation_issues = []
+    if isinstance(ledger, dict) and isinstance(ledger.get("evidence"), dict):
+        svg = next((output / name for name in references(source)
+                    if name in measurements and name.lower().endswith(".svg")), None)
+        coverage = observation_coverage(ledger, svg)
+        if coverage:
+            audit["observation_coverage"] = coverage
+            observation_issues.extend({**row, "issue": "no matching observation graphic in final SVG"}
+                                      for row in coverage if not row["elements"])
+        observation_issues.extend({"element": key, "issue": message} for key, message in ledger.get("unavailable_insets", {}).items())
+        issues.extend(observation_issues)
     for name in args.audit:
         audit[name] = read(load_relative(output, name))
     if "compliance_checks" in payload:
@@ -109,7 +149,7 @@ def finish(args):
         result.setdefault("sources", source_map.get("evidence", source_map.get("pages", source_map)))
     elif source_map:
         result.setdefault("sources", source_map)
-    result.setdefault("uncertainty", exceptions)
+    result.setdefault("uncertainty", [*exceptions, *observation_issues])
     result.setdefault("changes", [])
     destination = output / "result.json"
     destination.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 from case_result import finish
 from figure import apply_changes, draw_figure, matplotlib, plt, read, save
 from layout_diagram import layout
+from source_panel import source_panel
 
 
 def resolve_sources(spec, input_dir):
@@ -46,9 +47,9 @@ def add_evidence(svg, spec, mapping):
     tree.write(svg, encoding="utf-8", xml_declaration=True)
 
 
-def render(spec, origin, svg, dpi, previews):
+def render(spec, origin, svg, dpi, previews, missing=()):
     matplotlib.rcParams["svg.hashsalt"] = "source-linked-pathway"
-    drawing, mapped = draw_figure(spec, origin)
+    drawing, mapped = draw_figure({**spec, "insets": [i for i in spec.get("insets", []) if i["id"] not in missing]}, origin)
     try:
         for ext in (["svg", "png", "pdf"] if previews else ["svg"]):
             metadata = {"Date": None} if ext == "svg" else None
@@ -66,27 +67,42 @@ def run(args):
     resolve_sources(spec, args.case.parent)
     spec = layout(spec)
     spec.setdefault("legend", "auto")
+    missing = {}
     for idx, item in enumerate(spec.get("insets", []), 1):
-        src = (args.plan.parent / item["path"]).resolve()
-        dst = output / "assets" / f"panel-{idx}{src.suffix.lower()}"
-        dst.parent.mkdir(exist_ok=True)
-        if src != dst.resolve():
-            shutil.copyfile(src, dst)
-        item["path"] = dst.relative_to(output).as_posix()
+        item["visual_source"] = item["sources"][0]
+        try:
+            asset = output / "assets"
+            asset.mkdir(exist_ok=True)
+            if "path" in item:
+                src = (args.plan.parent / item["path"]).resolve()
+                if not src.is_file():
+                    raise FileNotFoundError(f"missing crop: {item['path']}")
+                dst = asset / f"panel-{idx}{src.suffix.lower()}"
+                if src != dst.resolve():
+                    shutil.copyfile(src, dst)
+            else:
+                src = args.case.parent / spec["evidence"][item["visual_source"]]["material"]
+                if "xyxy" not in item.get("crop", {}):
+                    raise ValueError("supply a source rectangle (crop.xyxy) or an existing crop (path)")
+                dst = asset / f"panel-{idx}.png"
+                source_panel(src, **item["crop"]).save(dst)
+            item["path"] = dst.relative_to(output).as_posix()
+        except (OSError, ValueError) as error:
+            missing[item["id"]] = str(error)
     source = output / f"{args.stem}.svg"
     records = []
     if args.edit:
         patch = read(args.edit)
-        render(spec, output, output / "before.svg", args.dpi, False)
+        render(spec, output, output / "before.svg", args.dpi, False, missing)
         save(output / "before-source.json", spec)
         spec, records = apply_changes(spec, patch)
         for change in records:
             change["reason"] = patch.get("reason", "")
-    mapped = render(spec, output, source, args.dpi, True)
+    mapped = render(spec, output, source, args.dpi, True, missing)
     save(output / "figure-source.json", spec)
     save(output / "changes.json", records)
     save(output / "evidence-map.json", {"evidence": spec["evidence"], "findings": spec.get("findings", []),
-                                         **mapped})
+                                         "unavailable_insets": missing, **mapped})
     return finish(SimpleNamespace(case=args.case, out=output, fields=args.fields, source=source.name,
                                   export=[source.with_suffix(ext).name for ext in (".pdf", ".png")],
                                   evidence="evidence-map.json", audit=[], record=["changes.json"]))

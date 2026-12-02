@@ -45,6 +45,12 @@ def inspect_chart(directory, spec, fields, svg="figure.svg"):
         reader = csv.DictReader(stream, delimiter="\t" if spec["data_file"].lower().endswith(".tsv") else ",")
         source = list(reader)
     issues, measured, panels = [], [], {}
+    footer = " ".join(" ".join(labels(ids.get("chart-footer"))).split())
+    for key, source_entry in spec.get("evidence", {}).items():
+        if isinstance(source_entry, dict) and source_entry.get("figure_note"):
+            phrase = " ".join(source_entry["figure_note"].split())
+            if phrase not in footer or key not in fields.get("figure_note_sources", {}).get("chart-footer", []):
+                issues.append(f"chart-footer: missing figure note or source link for {key!r}")
     for panel, ax in fields["axes"].items():
         box = points(ids[panel+"-plot-area"])
         left, right = min(x for x,y in box), max(x for x,y in box)
