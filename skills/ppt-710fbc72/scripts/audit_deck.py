@@ -16,7 +16,8 @@ from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 
-from deck import box, notes_text, save
+from deck import box, notes_text, read, save
+from fidelity import check_scope, content_difference, workorder_text
 
 
 DURATION = re.compile(r"^Duration:\s*([\d.]+)\s+seconds\b", re.I)
@@ -146,14 +147,25 @@ def audit(args):
                 issues.append({"slide": row["slide"], "issue": "active layout/master/theme differs from supplied template"})
     if args.preserve_native:
         original = Presentation(args.preserve_native)
-        for row, old, new in zip(slides, original.slides, deck.slides):
+        plan_file = getattr(args, "plan", None)
+        scope = read(plan_file)["slides"] if plan_file else [{} for _ in original.slides]
+        if len(scope) != len(original.slides):
+            raise ValueError("plan must have one entry for each source slide")
+        workorder = workorder_text(getattr(args, "workorder", None))
+        for row, old, new, plan in zip(slides, original.slides, deck.slides, scope):
+            check_scope(plan, workorder)
             old_text, old_images = slide_payload(old)
             new_text, new_images = slide_payload(new)
             missing = list((old_text - new_text).elements())
             image_count = sum((old_images - new_images).values())
             row.update(missing_source_paragraphs=missing, missing_embedded_images=image_count)
-            if missing or image_count:
-                issues.append({"slide": row["slide"], "issue": "source text, formula or embedded picture missing"})
+            delta = content_difference(old, new, plan, plan_file.parent if plan_file else Path("."))
+            row["native_objects"] = delta
+            for direction in ("missing", "unexpected"):
+                items = delta[direction]
+                if items:
+                    issues.append({"slide": row["slide"], "issue": f"{direction} native content",
+                                   "objects": items})
         notes_changed = [page for page, (a, b) in enumerate(zip(original.slides, deck.slides), 1) if notes_text(a) != notes_text(b)]
         def chart_parts(file):
             return Counter(content for name, content in parts(file, ("ppt/charts/", "ppt/embeddings/")).items()
@@ -165,8 +177,10 @@ def audit(args):
                     "same_chart_and_workbook_payloads": chart_parts(args.preserve_native) == chart_parts(args.deck),
                     "same_native_table_text": tables(original) == tables(deck)}
         report["native_retention"] = retained
-        if notes_changed or not all(value for key, value in retained.items() if key != "notes_changed"):
-            issues.append({"issue": "requested native source content changed during adaptation"})
+        for page in notes_changed:
+            issues.append({"slide": page, "issue": "source speaker notes changed"})
+        if not retained["same_slide_count"]:
+            issues.append({"issue": "slide count differs from source"})
     if args.renders:
         pngs = sorted(args.renders.glob("slide-*.png"))
         for path in pngs:
@@ -189,6 +203,8 @@ def main():
     parser.add_argument("--before", type=Path)
     parser.add_argument("--template", type=Path, help="Verify the actual target master and layouts after adaptation")
     parser.add_argument("--preserve-native", type=Path, help="Check source notes, tables and workbook/chart content after adaptation")
+    parser.add_argument("--plan", type=Path, help="Page-specific additions and omissions in the adaptation plan")
+    parser.add_argument("--workorder", type=Path, help="Original task text or work-order JSON authorizing those changes")
     parser.add_argument("--expect-changed", nargs="+", type=int)
     parser.add_argument("--expect-slides", type=int)
     parser.add_argument("--expect-seconds", type=float)

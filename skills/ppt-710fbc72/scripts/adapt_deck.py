@@ -15,6 +15,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Pt
 
 from deck import box, choose_layout, describe, fit_placeholder, inches, notes_text, place, read, save
+from fidelity import check_scope, donor_shape, workorder_text
 
 
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -156,14 +157,10 @@ def map_box(old, source, target):
                                                                         (old.left, old.top, old.width, old.height))]
 
 
-def bind_graphic(slide, deck, moved, original, slot, options):
+def bind_graphic(slide, deck, moved, slot, options):
     """Give transplanted chart, table or picture a real target placeholder identity."""
     fit_placeholder(slide, deck, slot, options)
     x, y, w, h = box(slot)
-    if moved.element.tag == qn("p:pic"):
-        scale = min(w / inches(original.width), h / inches(original.height))
-        iw, ih = inches(original.width) * scale, inches(original.height) * scale
-        x, y, w, h = x + (w - iw) / 2, y + (h - ih) / 2, iw, ih
     ph = slot.element.find(".//" + qn("p:ph"))
     properties = moved.element.find(".//" + qn("p:nvPr"))
     properties.append(deepcopy(ph))
@@ -188,12 +185,14 @@ def caption(slide, deck, entry):
 
 
 def format_table(table, rules):
+    alignments = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}
     for r, row in enumerate(table.rows):
-        for cell in row.cells:
+        for column, cell in enumerate(row.cells):
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             for p in cell.text_frame.paragraphs:
-                if rules.get("align") == "center":
-                    p.alignment = PP_ALIGN.CENTER
+                alignment = rules.get("column_align", {}).get(str(column), rules.get("align"))
+                if alignment:
+                    p.alignment = alignments[alignment]
                 for run in p.runs:
                     size = rules.get("header_pt" if r == 0 else "body_pt")
                     if size:
@@ -220,7 +219,31 @@ def movable_shape(source_shape, slide, parts, from_part, ids):
     return slide.shapes._shape_factory(element)
 
 
-def adapt(source, target, page_spec):
+def reconnect(shapes, ids):
+    for shape in shapes:
+        for connector in shape.element.iter(qn("a:stCxn"), qn("a:endCxn")):
+            partner = ids.get(connector.get("id"))
+            if partner is None:
+                connector.getparent().remove(connector)
+            else:
+                connector.set("id", str(partner))
+
+
+def place_native(deck, moved, original, bounds):
+    x, y, w, h = bounds
+    if moved.element.tag == qn("p:pic"):
+        scale = min(w / inches(original.width), h / inches(original.height))
+        iw, ih = inches(original.width) * scale, inches(original.height) * scale
+        bounds = [x + (w - iw) / 2, y + (h - ih) / 2, iw, ih]
+    if moved.has_table:
+        for col in moved.table.columns:
+            col.width = round(col.width * w * 914400 / original.width)
+        for row in moved.table.rows:
+            row.height = round(row.height * h * 914400 / original.height)
+    place(deck, moved, bounds)
+
+
+def adapt(source, target, page_spec, workorder="", origin=Path(".")):
     for slide_id in list(target.slides._sldIdLst):
         target.part.drop_rel(slide_id.rId)
         target.slides._sldIdLst.remove(slide_id)
@@ -229,14 +252,20 @@ def adapt(source, target, page_spec):
     parts = Parts(target.part.package, {a.part: b.part for a, b in zip(source.slides, slides)})
     pages, changes = [], []
     for page, (old, slide, plan) in enumerate(zip(source.slides, slides, page_spec), 1):
+        check_scope(plan, workorder)
         reserved = {int(slot) for slot in plan.get("slots", {}).values()}
+        omitted = {int(identifier) for identifier in plan.get("omit", [])}
+        unknown = omitted - {shape.shape_id for shape in old.shapes}
+        if unknown:
+            raise ValueError(f"Slide {page} has no source shapes {sorted(unknown)}")
         graphic_slots = plan.get("graphic_slots", {})
         reserved.update(int(slot) for slot in graphic_slots.values())
         taken, ids, transplanted, report = set(), {}, [], []
         for shape in old.shapes:
             key = str(shape.shape_id)
-            if key in {str(value) for value in plan.get("omit", [])}:
-                report.append({"source_shape": shape.shape_id, "operation": "omitted by request"})
+            if shape.shape_id in omitted:
+                report.append({"source_shape": shape.shape_id, "operation": "omitted by request",
+                               "request": plan["omit_request"]})
                 continue
             slot = int(plan["slots"][key]) if key in plan.get("slots", {}) else None
             placeholder = slide.placeholders[slot] if slot is not None else automatic_slot(shape, slide, taken | reserved)
@@ -261,35 +290,33 @@ def adapt(source, target, page_spec):
                 placeholder = slide.placeholders[idx]
                 if slot_role(placeholder) != "content":
                     raise ValueError(f"Graphic slot {idx} must be a content placeholder")
-                dst_box = bind_graphic(slide, target, moved, shape, placeholder, plan.get("slot_boxes", {}).get(str(idx)))
+                dst_box = bind_graphic(slide, target, moved, placeholder, plan.get("slot_boxes", {}).get(str(idx)))
                 taken.add(idx)
             else:
                 dst_box = plan.get("boxes", {}).get(key) or map_box(shape, source, target)
-            if moved.has_table:
-                for col in moved.table.columns:
-                    col.width = int(col.width * dst_box[2] * 914400 / shape.width)
-                for row in moved.table.rows:
-                    row.height = int(row.height * dst_box[3] * 914400 / shape.height)
-                if key in plan.get("table_style", {}):
-                    format_table(moved.table, plan["table_style"][key])
-            place(target, moved, dst_box)
+            if moved.has_table and key in plan.get("table_style", {}):
+                format_table(moved.table, plan["table_style"][key])
+            place_native(target, moved, shape, dst_box)
             transplanted.append(moved)
             report.append({"source_shape": shape.shape_id, "target_shape": moved.shape_id,
                            "type": str(moved.shape_type), "source_box_inches": box(shape), "box_inches": box(moved),
                            "target_slot": graphic_slots.get(key)})
         for entry in plan.get("captions", []):
-            if not entry.get("sources"):
-                raise ValueError("Each new caption needs a source locator")
             shape = caption(slide, target, entry)
             report.append({"target_shape": shape.shape_id, "operation": "add verified caption",
-                           "text": entry["text"], "sources": entry["sources"], "box_inches": box(shape)})
-        for shape in transplanted:
-            for connector in list(shape.element.iter(qn("a:stCxn"), qn("a:endCxn"))):
-                partner = ids.get(connector.get("id"))
-                if partner is None:
-                    connector.getparent().remove(connector)
-                else:
-                    connector.set("id", str(partner))
+                           "request": entry["request"], "text": entry["text"],
+                           "sources": entry["sources"], "box_inches": box(shape)})
+        reconnect(transplanted, ids)
+        for entry in plan.get("add_from", []):
+            original = donor_shape(entry, origin)
+            donor_ids = {}
+            moved = movable_shape(original, slide, parts, original.part, donor_ids)
+            place_native(target, moved, original, entry["box"])
+            reconnect([moved], donor_ids)
+            report.append({"operation": "add requested source object", "target_shape": moved.shape_id,
+                           "donor_file": entry["file"], "donor_slide": entry["slide"],
+                           "donor_shape": original.shape_id, "request": entry["request"],
+                           "sources": entry["sources"], "box_inches": box(moved)})
         if notes_text(old):
             copy_paragraphs(old.notes_slide.notes_text_frame, slide.notes_slide.notes_text_frame, parts,
                             old.notes_slide.part, slide.notes_slide.part, False)
@@ -298,7 +325,7 @@ def adapt(source, target, page_spec):
         pages.append({"slide": page, "source_slide": page, "layout": slide.slide_layout.name,
                       "title": slide.shapes.title.text if slide.shapes.title is not None else "",
                       "role": plan.get("role"), "claim": plan.get("claim"),
-                      "captions": plan.get("captions", []),
+                      "captions": plan.get("captions", []), "added_objects": plan.get("add_from", []),
                       "sources": plan.get("sources", []), "uncertainty": plan.get("uncertainty", []),
                       "geometry_issues": [{"shape": identifier, "issue": "zero-sized text"} for identifier in zeros]})
         changes.append({"slide": page, "source_layout": old.slide_layout.name, "target_layout": slide.slide_layout.name,
@@ -312,6 +339,7 @@ def main():
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--template", required=True, type=Path)
     parser.add_argument("--plan", type=Path, help="Optional JSON with one layout and slot mapping per source slide")
+    parser.add_argument("--workorder", type=Path, help="Original task text or work-order JSON for requested content changes")
     parser.add_argument("--inspect", action="store_true", help="Write source objects and candidate target layouts to JSON")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--filename", default="deck.pptx")
@@ -327,7 +355,8 @@ def main():
     name = Path(args.filename)
     if name.name != args.filename or name.suffix.lower() != ".pptx":
         parser.error("--filename must be a single PPTX filename")
-    pages, changes = adapt(source, target, page_spec)
+    pages, changes = adapt(source, target, page_spec, workorder_text(args.workorder),
+                           args.plan.parent if args.plan else Path("."))
     args.out.mkdir(parents=True, exist_ok=True)
     target.save(args.out / name)
     save(args.out / "page-evidence.json", {"source_size_inches": [inches(source.slide_width), inches(source.slide_height)],

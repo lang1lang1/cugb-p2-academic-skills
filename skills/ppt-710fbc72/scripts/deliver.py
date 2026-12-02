@@ -17,6 +17,7 @@ def main():
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--filename")
     parser.add_argument("--fields", type=Path)
+    parser.add_argument("--workorder", type=Path, help="Original instruction file, defaults to case workorder or task.md")
     parser.add_argument("--pdftoppm", type=Path)
     args = parser.parse_args()
     case = read(args.case)
@@ -25,9 +26,14 @@ def main():
     root = args.out
     root.mkdir(parents=True, exist_ok=True)
     script = Path(__file__).with_name("adapt_deck.py")
+    order_ref = case.get("workorder")
+    default_order = (args.case if isinstance(order_ref, dict) else
+                     args.case.parent / (order_ref or "artifacts/slide-workorder.json"))
+    workorder = args.workorder or (default_order if default_order.is_file() else args.case.parent / "task.md")
+    scope_args = ["--workorder", str(workorder)] if workorder.is_file() else []
     subprocess.run([sys.executable, "-B", "-X", "utf8", str(script), "--source", str(args.source),
                     "--template", str(args.template), "--plan", str(args.plan), "--out", str(root),
-                    "--filename", filename], check=True)
+                    "--filename", filename, *scope_args], check=True)
     output = root / filename
     fields = read(args.fields) if args.fields else {}
     limits = list(fields.get("exceptions", []))
@@ -37,7 +43,8 @@ def main():
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         limits.append({"stage": "render", "issue": str(error)})
         exports = []
-    report = audit(SimpleNamespace(deck=output, template=args.template, preserve_native=args.source,
+    report = audit(SimpleNamespace(deck=output, template=args.template, preserve_native=args.source, plan=args.plan,
+                                   workorder=workorder if scope_args else None,
                                    renders=root if exports else None, before=None, expect_changed=None,
                                    expect_slides=None, expect_seconds=None))
     pages = read(root / "page-evidence.json")["pages"]
