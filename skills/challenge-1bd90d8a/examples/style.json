@@ -1,0 +1,11 @@
+{
+  "panel_styles": {
+    "panel-1": {
+      "colors": {
+        "Observed": "#236e86",
+        "Expected": "#aa542e"
+      },
+      "show_legend": true
+    }
+  }
+}

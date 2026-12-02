@@ -1,0 +1,5 @@
+hour,station,observed,expected,temperature,lower,upper
+0,North,0.14,0.16,18,16,19
+4,North,0.22,0.20,20,18,23
+8,North,0.26,0.24,23,20,26
+0,South,0.18,0.17,17,15,19

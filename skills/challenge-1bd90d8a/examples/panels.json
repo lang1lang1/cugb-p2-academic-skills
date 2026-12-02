@@ -1,0 +1,61 @@
+{
+  "title": "Readings at the north station",
+  "x": "hour",
+  "xlabel": "Elapsed time (h)",
+  "where": {
+    "station": "North"
+  },
+  "evidence": {
+    "table": {
+      "material": "measures.csv",
+      "locator": "Example data dictionary: columns C–D are fractions; E–G report a sensor reading with its calibration bounds."
+    }
+  },
+  "sources": [
+    "table"
+  ],
+  "style": {
+    "show_legend": false,
+    "show_values": false,
+    "colors": {
+      "Observed": "#888888",
+      "Expected": "#aaaaaa"
+    }
+  },
+  "panels": [
+    {
+      "title": "A  Observations and predictions",
+      "kind": "line",
+      "y": {
+        "Observed": "observed",
+        "Expected": "expected"
+      },
+      "y_multiplier": 100,
+      "ylabel": "Coverage (%)",
+      "style": {
+        "ylim": [
+          0,
+          32
+        ]
+      }
+    },
+    {
+      "title": "B  Sensor temperature",
+      "kind": "scatter",
+      "y": "temperature",
+      "ylabel": "Temperature (°C)",
+      "interval": {
+        "lower": "lower",
+        "upper": "upper",
+        "kind": "Calibration bounds"
+      },
+      "style": {
+        "ylim": [
+          12,
+          29
+        ]
+      }
+    }
+  ],
+  "caption": "Lines join successive readings. Whiskers show example calibration bounds."
+}
