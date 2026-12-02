@@ -4,3 +4,4 @@
 
 - [科研示意图生成与编辑](skills/challenge-98e5a474/SKILL.md)
 - [生物机制图与通路图](skills/challenge-83d4f050/SKILL.md)
+- [实验装置与技术路线图](skills/challenge-9034312d/SKILL.md)
