@@ -1,0 +1,71 @@
+{
+  "filename": "deck.pptx",
+  "expected_slides": 1,
+  "duration_seconds": 45,
+  "speaker_script": true,
+  "slides": [
+    {
+      "layout": "Title Only",
+      "role": "Result",
+      "title": "Median setup time fell from 18 to 12 minutes",
+      "claim": "The revised procedure had a shorter median setup time in this pilot.",
+      "elements": [
+        {
+          "id": "times",
+          "kind": "table",
+          "box": [
+            0.7,
+            2,
+            8.6,
+            2.4
+          ],
+          "font_size": 21,
+          "rows": [
+            [
+              "Procedure",
+              "Runs",
+              "Median setup (min)"
+            ],
+            [
+              "Original",
+              "8",
+              "18"
+            ],
+            [
+              "Revised",
+              "8",
+              "12"
+            ]
+          ],
+          "provenance": "Editable transcription of the illustrative pilot report, Results, Table 1."
+        }
+      ],
+      "citation": "Illustrative pilot report, Results, Table 1, both rows.",
+      "duration_seconds": 45,
+      "notes": "Compare the middle run times for two procedures tested on the same machine. Each row summarizes eight runs. The revised procedure shortened the median setup time by six minutes in this pilot. Because the table reports only medians, we cannot tell whether every run was faster or how variable the times were. I would measure the spread before planning the next trial.",
+      "sources": [
+        {
+          "material": "pilot.txt",
+          "locator": "Results, Table 1, original and revised rows",
+          "claim": "Eight runs per procedure on one machine; original median 18 minutes, revised median 12 minutes.",
+          "units": "minutes",
+          "condition": "One machine, eight runs per procedure",
+          "location": "times, rows 2–3",
+          "targets": [
+            "title",
+            "times",
+            "notes"
+          ]
+        },
+        {
+          "material": "pilot.txt",
+          "locator": "Results, Table 1, median column",
+          "claim": "The median difference is 6 minutes (18 − 12). The table does not give dispersion.",
+          "targets": [
+            "notes"
+          ]
+        }
+      ]
+    }
+  ]
+}
