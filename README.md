@@ -9,4 +9,5 @@
 - [Graphical Abstract（图形摘要）](skills/graphical-abstract-7030fff2/SKILL.md)
 - [论文转学术 PPT](skills/ppt-c7b80f0d/SKILL.md)
 - [学术 PPT 生成与编辑](skills/ppt-6ad93034/SKILL.md)
+- [学术汇报内容组织](skills/challenge-20870c35/SKILL.md)
 - [学术 PPT 模板与格式适配](skills/ppt-710fbc72/SKILL.md)
